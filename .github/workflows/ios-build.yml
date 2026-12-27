@@ -1,0 +1,131 @@
+name: iOS Build & Test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build & Test (iOS Simulator)
+    runs-on: macos-15
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run static verification (if present)
+        run: |
+          if [ -f scripts/verify_project.py ]; then
+            python3 scripts/verify_project.py
+          fi
+
+      - name: Install XcodeGen
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Select available iOS Simulator
+        run: |
+          SIM_ID=$(python3 -c '
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"]
+          ))
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  name = d.get("name", "")
+                  if d.get("isAvailable") and "iPhone" in name:
+                      candidates.append((runtime, name, d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone Simulator found")
+          candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+          selected = candidates[0]
+          print(f"Selected {selected[1]} ({selected[0]}) [{selected[2]}]", file=sys.stderr)
+          print(selected[2])
+          ')
+          echo "SIM_DESTINATION=platform=iOS Simulator,id=${SIM_ID}" >> "$GITHUB_ENV"
+
+      - name: Build app and test bundle (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project UniversalTVRemote.xcodeproj \
+            -scheme UniversalTVRemote \
+            -configuration Debug \
+            -destination "$SIM_DESTINATION" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Run unit tests on iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project UniversalTVRemote.xcodeproj \
+            -scheme UniversalTVRemote \
+            -configuration Debug \
+            -destination "$SIM_DESTINATION" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+  build-unsigned-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned iphoneos app
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project UniversalTVRemote.xcodeproj \
+            -scheme UniversalTVRemote \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        run: |
+          rm -rf ipa_staging UniversalTVRemote-unsigned.ipa
+          mkdir -p ipa_staging/Payload
+          cp -R build/Build/Products/Release-iphoneos/UniversalTVRemote.app ipa_staging/Payload/
+          cd ipa_staging
+          zip -qry ../UniversalTVRemote-unsigned.ipa Payload
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: UniversalTVRemote-unsigned-ipa
+          path: UniversalTVRemote-unsigned.ipa
+          if-no-files-found: error
+
