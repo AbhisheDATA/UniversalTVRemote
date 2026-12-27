@@ -334,7 +334,8 @@ public final class SamsungWebSocketClient: TVProtocolClient, @unchecked Sendable
                 wsTask.resume()
 
                 let loopTask = Task { [weak self] in
-                    await self?.receiveLoop(task: wsTask, generation: generation)
+                    guard let self else { return }
+                    await self.receiveLoop(task: wsTask, generation: generation)
                 }
                 withLock {
                     if connectGeneration == generation {

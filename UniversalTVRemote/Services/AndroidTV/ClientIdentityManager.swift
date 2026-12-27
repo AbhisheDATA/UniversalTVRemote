@@ -69,7 +69,7 @@ public final class ClientIdentityManager: @unchecked Sendable {
             return cachedIdentity
         }
 
-        if let maybeExisting = try? loadExistingIdentity(), let existing = maybeExisting {
+        if let existing = try? loadExistingIdentity() {
             cachedIdentity = existing
             return existing
         }

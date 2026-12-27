@@ -194,7 +194,8 @@ public final class AndroidTVRemoteClient: TVProtocolClient, @unchecked Sendable 
         }
 
         let readerTask = Task { [weak self] in
-            await self?.runReceiveLoop(sessionID: sessionID, tlsConnection: tlsConnection)
+            guard let self else { return }
+            await self.runReceiveLoop(sessionID: sessionID, tlsConnection: tlsConnection)
         }
 
         lock.lock()
