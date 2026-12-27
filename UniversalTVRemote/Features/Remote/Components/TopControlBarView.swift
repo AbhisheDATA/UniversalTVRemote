@@ -36,6 +36,7 @@ public struct TopControlBarView: View {
         self.accentColor = accentColor
         self.onPowerTap = onPowerTap
         self.onSelectDevice = onSelectDevice
+        self.onSourceTap = onSourceTap
         self.onSettingsTap = onSettingsTap
     }
 
